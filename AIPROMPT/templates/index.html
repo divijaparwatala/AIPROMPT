@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Prompt Detective</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+
+    <div class="game-card">
+        <h1>🎮 PROMPT DETECTIVE</h1>
+
+        <p class="label">Original Image</p>
+        <div class="image-box">
+            <img id="gameImage" src="" />
+        </div>
+
+        <textarea id="participant" placeholder="Enter your prompt..."></textarea>
+        <button onclick="submitAnswer()">SUBMIT</button>
+        <button id="nextBtn" onclick="loadQuestion()" style="display:none;">NEXT</button>
+
+        <div id="comparison" style="display:none;">
+            <div class="image-row">
+                <div>
+                    <p class="label">🖼️ Original</p>
+                    <div class="image-box">
+                        <img id="originalImg" src="" />
+                    </div>
+                </div>
+                <div>
+                    <p class="label" id="generatedLabel">🤖 Your Generation</p>
+                    <div class="image-box" id="generatedBox">
+                        <div class="image-loading">⏳ Generating...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <h2 id="result"></h2>
+    </div>
+
+    <script>
+    window.onload = async function() {
+        await fetch('/start');
+        loadQuestion();
+    }
+
+    async function loadQuestion() {
+        const res = await fetch('/get_question');
+        const data = await res.json();
+
+        if (data.end) {
+            document.body.innerHTML = "<h1 style='color:#00f5ff;text-align:center;margin-top:40vh;font-family:Orbitron'>Game Over 🎉</h1>";
+            return;
+        }
+
+        document.getElementById("gameImage").src = "/static/" + data.image;
+        document.getElementById("participant").value = "";
+        document.getElementById("result").innerText = "";
+        document.getElementById("nextBtn").style.display = "none";
+        document.getElementById("comparison").style.display = "none";
+
+        // Reset generated box every new question
+        document.getElementById("generatedBox").innerHTML = '<div class="image-loading">⏳ Generating...</div>';
+        document.getElementById("generatedLabel").innerText = "🤖 Your Generation";
+    }
+
+    async function submitAnswer() {
+        const participant = document.getElementById("participant").value.trim();
+        if (!participant) {
+            document.getElementById("result").innerText = "⚠️ Please enter a prompt first!";
+            return;
+        }
+
+        document.getElementById("result").innerText = "⏳ Scoring...";
+
+        const res = await fetch('/compare', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({participant})
+        });
+
+        const data = await res.json();
+
+        // Show score instantly
+        document.getElementById("result").innerText =
+            "Score: " + data.score +
+            " | Total: " + data.total +
+            "\nCorrect Prompt: " + data.correct_prompt;
+
+        // Show original image
+        document.getElementById("originalImg").src = "/static/" + data.original_image;
+
+        // Show comparison section with loading state
+        document.getElementById("generatedBox").innerHTML = '<div class="image-loading">⏳ Generating your image...</div>';
+        document.getElementById("comparison").style.display = "block";
+        document.getElementById("nextBtn").style.display = "block";
+
+        // Poll in background for generated image
+        pollImage(data.image_index);
+    }
+
+    async function pollImage(index) {
+        const maxAttempts = 24; // 2 min max
+        for (let i = 0; i < maxAttempts; i++) {
+            await new Promise(r => setTimeout(r, 5000)); // check every 5s
+            const res = await fetch(`/image_status/${index}`);
+            const data = await res.json();
+
+            if (data.status === "ready") {
+                document.getElementById("generatedBox").innerHTML =
+                    `<img src="/static/${data.filename}?t=${Date.now()}" style="width:100%;height:100%;object-fit:cover;border-radius:10px;">`;
+                document.getElementById("generatedLabel").innerText = "🤖 Your Generation";
+                return;
+            } else if (data.status === "failed") {
+                document.getElementById("generatedBox").innerHTML = '<div class="image-loading">❌ Generation failed</div>';
+                return;
+            }
+        }
+        document.getElementById("generatedBox").innerHTML = '<div class="image-loading">⏰ Timed out</div>';
+    }
+    </script>
+
+</body>
+</html>
